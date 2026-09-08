@@ -151,6 +151,7 @@ PROJECT ARCHITECTURE
 | **Supporting Text Precision** | ~87% precision for rationale extraction | Same extraction models retained |
 | **Supporting Text Recall** | ~90% recall | Same extraction models retained |
 | **Model Storage** | Pickle / HDF5 / NPZ | Joblib / NPZ / legacy compatibility modes |
+| **Measured Accuracy Difference After CNN Removal** | Baseline reference (Full Ensemble) | F1 drops 0.969 → 0.925 (Tier B, p < 0.0001) |
 | **Compatibility** | Compatible with Python 3.6 | Modernized for Python 3.12 |
 
 
