@@ -34,7 +34,7 @@ RCT-Reviewer is designed as a **Third-Party Tiebreaker Reference** for systemati
 
 ## ⚙️ Validation
 
-RCT-Reviewer has been independently validated against the original 2017 RobotReviewer implementation using a dedicated **five-tier validation harness**.
+RCT-Reviewer has been independently validated against the original RobotReviewer implementation (2022 master snapshot) using a dedicated **five-tier validation harness**.
 
 * **Predictive validity:** On 751 human-labelled Clinical Hedges records, RCT-Reviewer achieved **91.5% accuracy**, 94.1% sensitivity, 88.1% specificity, 0.925 F1 and 0.966 ROC AUC.
 * **RobotReviewer fidelity:** The refactored RCT classification pipeline reproduces the executed original **bit-identically** — **751/751 records**, with max |Δ| = 0.0.
@@ -42,9 +42,9 @@ RCT-Reviewer has been independently validated against the original 2017 RobotRev
 * **SVM/CNN ablation:** The SVM-only pipeline achieves **92.5% decision agreement** with the original full SVM+CNN+publication-type ensemble; most of the difference is attributable to the legacy publication-type features.
 * **PDF robustness:** **1,000/1,000 PDFs** parsed successfully, with a median processing time of 1.57 seconds per PDF.
 * **External human validation (Tier E, Tian 2024, n=313 open-access trials):** concordance **60–76%** across the four RoB domains (κ 0.26/0.20/0.48/0.12) — within the range published for the original tool (κ 0.25–0.59, concordance 63–83%).
-* **Human-reference control:** on identical PMC text, the original 2017 code agrees with RCT-Reviewer on **100.0%** of domain judgements; external fidelity vs the original's deposited publisher-PDF labels: **78.9%**.
+* **Human-reference control:** on identical PMC text, the original code (2022 master snapshot) agrees with RCT-Reviewer on **100.0%** of domain judgements; external fidelity vs the original's deposited publisher-PDF labels: **78.9%**.
 * **Predictive validity detail:** PPV **91.1**, NPV **92.1**, Cohen's κ **0.826**, Brier score 0.067.
-* **Parser robustness detail:** **12,060 pages** parsed, success 95% CI 99.6–100.0, max 7.0 s per PDF, parse time scales linearly (Pearson r = 0.93).
+* **Parser robustness detail:** **12,060 pages** parsed, success 95% CI 99.6–100.0, max 4.05 s per PDF, parse time scales linearly (Pearson r = 0.97).
 
 
 The complete methodology, reproducibility data, statistical results and validation outputs are available in the **[RCT-Reviewer Validation repository](https://github.com/RCT-Reviewer/Validation)**.
@@ -136,7 +136,7 @@ PROJECT ARCHITECTURE
 ## 🔄 Differences from Original RobotReviewer
 
 
-| Feature | Original RobotReviewer (2017) | RCT-Reviewer |
+| Feature | Original RobotReviewer (2022 master snapshot) | RCT-Reviewer |
 | :--- | :--- | :--- |
 | **Interface** | Flask + React | **Streamlit** (Pure Python) |
 | **PDF Parsing** | GROBID (Requires Java/Docker) | **PyMuPDF** (Native Python) |
