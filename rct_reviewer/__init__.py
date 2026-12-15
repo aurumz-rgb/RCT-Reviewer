@@ -9,7 +9,7 @@ RCT-Reviewer
 import logging
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "4.0.0"
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')

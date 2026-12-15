@@ -1862,7 +1862,7 @@ ER  -"""
         <div class="fixed-footer">
             <div style="display: flex; justify-content: space-between; align-items: center; max-width: 1200px; margin: 0 auto;">
                 <div class="footer-text">
-                    © Vihaan Sahu 2026  –  Redistributed under GNU GPL v3.0
+                    © Vihaan Sahu 2026  –  RCT-Reviewer v4.0  –  Redistributed under GNU GPL v3.0
                 </div>
                 <div>
                     <a href="https://github.com/aurumz-rgb/RCT-Reviewer" target="_blank">

@@ -2,7 +2,7 @@
 {
   "title": "RCT-Reviewer: A Modernized, Standalone Tool for Automated Analysis of Clinical Trials (RCTs)",
   "upload_type": "software",
-  "description": "RCT-Reviewer is a modernized, standalone successor to the acclaimed RobotReviewer, designed to automate the assessment of Clinical Trials (RCTs). It leverages advanced machine learning techniques, including Support Verctor Machines (SVMs), to provide a comprehensive evaluation of RCTs, focusing on risk of bias and other critical factors that influence the reliability of trial outcomes. The tool is built using Python and Streamlit, ensuring a user-friendly interface for researchers and clinicians. RCT-Reviewer aims to streamline the systematic review process, enabling faster and more accurate synthesis of evidence-based medicine.",
+  "description": "RCT-Reviewer v4.0 is a modernized, standalone successor to RobotReviewer for automated Risk of Bias assessment of randomized controlled trials. It restores the original full SVM+CNN+publication-type screening ensemble via a NumPy forward pass, provides PICO extraction and RoB assessment, and is validated against the original code and external human reference standards. The tool is built with Python 3.12 and Streamlit.",
   "creators": [
     {
       "name": "Sahu, Vihaan"
@@ -34,5 +34,5 @@
       "identifier": "https://github.com/ijmarshall/robotreviewer"
     }
   ],
-  "version": "3.1"
+  "version": "4.0"
 }
