@@ -90,57 +90,106 @@ class RCTRobot:
 
     def _load_cnn(self):
         try:
-            import tensorflow as tf
-            tf.get_logger().setLevel('ERROR')
-            from tensorflow.keras.models import load_model
-            
-            # directory path 
-            rct_dir = get_data_path('rct')
-            
-           
-            if rct_dir.exists():
-                cnn_files = list(rct_dir.glob("*.h5"))
-                
-                if cnn_files:
-                    log.info(f"Loading {len(cnn_files)} CNN models...")
-                    self.cnn_models = [load_model(f) for f in cnn_files]
-                    
-                    
-                    vocab_base = 'rct/cnn_vocab_map'
-                    if settings.use_joblib:
-                        vocab_path = get_data_path(vocab_base + '.joblib')
-                        if vocab_path.exists():
-                            self.vocab_map = joblib.load(vocab_path)
-                    else:
-                        vocab_path = get_data_path(vocab_base + '.pck')
-                        if vocab_path.exists():
-                            with open(vocab_path, 'rb') as f:
-                                self.vocab_map = pickle.load(f)
-                            
-        except ImportError:
-            log.warning("TensorFlow not found. Using SVM-only mode.")
+            from rct_reviewer.ml.cnn_runner import CNNEnsemble
+            self.cnn_runner = CNNEnsemble()
+            self.cnn_models = self.cnn_runner.models
         except Exception as e:
-            log.warning(f"CNN Load Error: {e}. Using SVM-only mode.")
+            self.cnn_runner = None
+            self.cnn_models = []
+            log.warning(f"CNN ensemble unavailable: {e}. Using SVM-only mode.")
 
-    def predict(self, title: str, abstract: str):
+    @staticmethod
+    def _ptyp_mask(ptyp):
+        if ptyp is None:
+            return -1
+        if isinstance(ptyp, (bool, np.bool_)):
+            return int(ptyp)
+        if isinstance(ptyp, (int, np.integer)) and int(ptyp) in (0, 1):
+            return int(ptyp)
+        if isinstance(ptyp, str):
+            tags = [ptyp]
+        elif isinstance(ptyp, (list, tuple, set)):
+            tags = list(ptyp)
+        else:
+            return -1
+        return 1 if any(tag in ("Randomized Controlled Trial", "D016449")
+                        for tag in tags) else 0
+
+    def predict(self, title: str, abstract: str, ensemble_type: str = "svm_cnn",
+                threshold_type: str = "balanced", ptyp=None):
         text_ab = f"{title}\n\n{abstract}"
-        
+
         X_ti = self.svm_vectorizer.transform([title])
         X_ab = self.svm_vectorizer.transform([text_ab])
         X_svm = hstack([X_ab, X_ti])
-        svm_score = self.svm_clf.decision_function(X_svm)[0]
-        
-        scales = self.constants['scales']['svm']
-        score = (svm_score - scales['mean']) / scales['std']
-        
-        threshold = self.constants['thresholds']['svm']['balanced']
-        
-       
-        prob = float(1.0 / (1.0 + np.exp(-score)))
-        
+        svm_raw = float(self.svm_clf.decision_function(X_svm)[0])
+
+        svm_scale = self.constants["scales"]["svm"]
+        svm_score = (svm_raw - svm_scale["mean"]) / svm_scale["std"]
+        ptyp_mean = self.constants["scales"]["ptyp"]["mean"]
+        ptyp_std = self.constants["scales"]["ptyp"]["std"]
+        ptyp_mask = self._ptyp_mask(ptyp)
+        ptyp_score = 0.0 if ptyp_mask == -1 else (ptyp_mask - ptyp_mean) / ptyp_std
+
+        if ensemble_type == "svm" or self.cnn_runner is None:
+            score = svm_score
+            model = "svm"
+            if ptyp_mask != -1:
+                score = svm_score + ptyp_score
+                model = "svm_ptyp"
+            thresholds = self.constants["thresholds"]
+            threshold = thresholds.get(model, thresholds["svm"])[threshold_type]
+            probability = float(1.0 / (1.0 + np.exp(-score)))
+            return {
+                "is_rct": bool(score >= threshold),
+                "score": float(score),
+                "probability": probability,
+                "probability_calibrated": False,
+                "model": model,
+                "svm_score": float(svm_score),
+                "ptyp_mask": ptyp_mask,
+            }
+
+        cnn_probs = self.cnn_runner.predict_proba([text_ab])[:, 0]
+        cnn_scale = self.constants["scales"]["cnn"]
+        cnn_model_scores = (cnn_probs - cnn_scale["mean"]) / cnn_scale["std"]
+        cnn_score = float(np.mean(cnn_model_scores))
+
+        svm_weight = float(self.constants["scales"]["svm"]["weight"])
+        cnn_weight = float(cnn_scale["weight"])
+        n_cnn = len(cnn_probs)
+        svm_cnn_score = ((svm_score * svm_weight +
+                          cnn_score * cnn_weight * n_cnn) /
+                         (svm_weight + cnn_weight * n_cnn))
+
+        score = svm_cnn_score + ptyp_score
+        model = "svm_cnn_ptyp" if ptyp_mask != -1 else "svm_cnn"
+        threshold = self.constants["thresholds"][model][threshold_type]
+
+        probability = None
+        probability_calibrated = False
+        cal = self.calibration.get(model)
+        if cal is not None:
+            try:
+                features = [svm_raw] + [float(x) for x in cnn_probs]
+                if ptyp_mask != -1:
+                    features.append(ptyp_mask)
+                probability = float(cal.predict_proba([features])[0, 1])
+                probability_calibrated = True
+            except Exception as e:
+                log.warning(f"{model} calibration failed: {e}")
+        if probability is None:
+            probability = float(1.0 / (1.0 + np.exp(-score)))
+
         return {
             "is_rct": bool(score >= threshold),
             "score": float(score),
-            "probability": prob,
-            "model": "svm"
+            "probability": probability,
+            "probability_calibrated": probability_calibrated,
+            "model": model,
+            "svm_score": float(svm_score),
+            "cnn_score": float(cnn_score),
+            "svm_cnn_score": float(svm_cnn_score),
+            "ptyp_mask": ptyp_mask,
+            "cnn_model_scores": [float(x) for x in cnn_model_scores],
         }
