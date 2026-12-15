@@ -2,7 +2,7 @@
 #RCT-Reviewer
 
 
-streamlit==1.55.0
+streamlit>=1.55.0
 pymupdf>=1.26.1
 spacy>=3.8.14
 numpy>=2.3.0
@@ -13,6 +13,8 @@ pydantic>=2.12.0
 pydantic-settings>=2.10.0
 networkx>=3.5
 huggingface_hub>=0.34.0
+h5py>=3.10.0
+python-dotenv>=1.0.0
 
 en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 
