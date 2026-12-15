@@ -14,7 +14,7 @@ def upload_clean_models():
     api = HfApi()
     
     print(f"🔄 Syncing optimized models to: {HF_REPO_ID}")
-    print("⚠️ NOTE: This will DELETE unused CNN (.h5) files from the repo to save space.\n")
+    print("ℹ️ CNN (.h5) weights are included so app2.py can download the full ensemble from Hugging Face.\n")
 
 
     allow_patterns = [
@@ -26,7 +26,8 @@ def upload_clean_models():
         
 
         "rct/*.npz",
-        "rct/*.joblib",     
+        "rct/*.joblib",
+        "rct/*.h5",
         "rct/*.json",       
         
  
@@ -39,8 +40,6 @@ def upload_clean_models():
 
 
     delete_patterns = [
-        "rct/cnn*.h5",    
-        "rct/*.h5",     
         "*.hdf5",         
         "sample_size/*",   
         "minimap/*",       
@@ -55,7 +54,7 @@ def upload_clean_models():
             repo_type="model",
             allow_patterns=allow_patterns,   
             delete_patterns=delete_patterns, 
-            commit_message="Clean repo: Remove CNN weights, keep core SVM models"
+            commit_message="Sync models including original CNN weights"
         )
         print("\n------------------------------------------------")
         print("✅ SUCCESS! Repo cleaned and synced.")
