@@ -96,7 +96,7 @@ class RCTRobot:
         except Exception as e:
             self.cnn_runner = None
             self.cnn_models = []
-            log.warning(f"CNN ensemble unavailable: {e}. Using SVM-only mode.")
+            log.warning(f"CNN ensemble unavailable: {e}. Using reduced SVM fallback (normal pipeline is the full SVM+CNN ensemble).")
 
     @staticmethod
     def _ptyp_mask(ptyp):
