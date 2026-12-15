@@ -36,15 +36,15 @@ RCT-Reviewer is designed as a **Third-Party Tiebreaker Reference** for systemati
 
 RCT-Reviewer has been independently validated against the original RobotReviewer implementation (2022 master snapshot) using a dedicated **five-tier validation harness**.
 
-* **Predictive validity:** On 751 human-labelled Clinical Hedges records, RCT-Reviewer achieved **91.5% accuracy**, 94.1% sensitivity, 88.1% specificity, 0.925 F1 and 0.966 ROC AUC.
-* **RobotReviewer fidelity:** The refactored RCT classification pipeline reproduces the executed original **bit-identically** — **751/751 records**, with max |Δ| = 0.0.
-* **Risk-of-Bias fidelity:** **100% agreement** with the original across 6,018 document × domain comparisons (κ = 1.0), including identical sentence scores and vectorizer outputs.
-* **SVM/CNN ablation:** The SVM-only pipeline achieves **92.5% decision agreement** with the original full SVM+CNN+publication-type ensemble; most of the difference is attributable to the legacy publication-type features.
-* **PDF robustness:** **1,000/1,000 PDFs** parsed successfully, with a median processing time of 1.57 seconds per PDF.
-* **External human validation (Tier E, Tian 2024, n=313 open-access trials):** concordance **60–76%** across the four RoB domains (κ 0.26/0.20/0.48/0.12) — within the range published for the original tool (κ 0.25–0.59, concordance 63–83%).
-* **Human-reference control:** on identical PMC text, the original code (2022 master snapshot) agrees with RCT-Reviewer on **100.0%** of domain judgements; external fidelity vs the original's deposited publisher-PDF labels: **78.9%**.
-* **Predictive validity detail:** PPV **91.1**, NPV **92.1**, Cohen's κ **0.826**, Brier score 0.067.
-* **Parser robustness detail:** **12,060 pages** parsed, success 95% CI 99.6–100.0, max 4.05 s per PDF, parse time scales linearly (Pearson r = 0.97).
+* **Predictive validity (full SVM+CNN+ptyp ensemble):** On 751 human-labelled Clinical Hedges records, the restored full SVM+CNN+ptyp ensemble achieved **96.8% accuracy**, 98.1% sensitivity, 95.1% specificity, **0.972 F1**, **0.935 Cohen's κ** and ROC AUC **0.987** (stored 2016 full ensemble 0.986). The PDF mode used in this app (SVM+CNN without publication-type features) achieves **95.2% accuracy, 0.957 F1, κ 0.903, AUC 0.982**; the SVM-only fallback gets 91.5% accuracy, 0.925 F1, κ 0.826, AUC 0.966.
+* **Benchmark scope caveat:** Clinical Hedges ground truth (`hedges_is_rct=1`) requires a rigorous treatment RCT assessed from full text (original article, treatment purpose, random allocation, ≥80% follow-up, analysis consistent with design), not merely any report of a randomised trial. RCT-Reviewer's production target is a broader RCT-report screening task; some benchmark disagreements reflect this scope difference.
+* **RobotReviewer fidelity:** The refactored SVM path reproduces the executed original **bit-identically** — **751/751 records**, max |Δ| = 0.0. The original CNN ensemble runs live via a NumPy forward pass and reproduces stored 2016 CNN/full-ensemble decisions at **99.2% / 99.5%** agreement (κ 0.984 / 0.989). The live full ensemble vs stored 2016 full ensemble difference is not statistically significant (McNemar p = 0.625).
+* **Risk-of-Bias fidelity:** **100% agreement** with the original across 6,018 document × domain comparisons (κ = 1.0), including identical sentence scores and identical vectorizer matrices on 14/14 probes.
+* **Ablation:** Restoring the full ensemble recovers the screening gap: full ensemble F1 **0.972** vs SVM-only **0.925** (ΔF1 −0.046, 95% CI −0.064 to −0.030). In stored transitions, adding the CNN contributes more of the net gain than adding ptyp (net +28 vs +11 correct decisions).
+* **PDF robustness:** **1,000/1,000 PDFs** parsed successfully, with median processing time 1.57 seconds per PDF; parse time scales linearly with length (Pearson r = 0.97, max 4.05 s).
+* **External human validation (Tier E, Tian 2024, n=331 open-access trials):** concordance **60.7–76.4%** across the four RoB domains (κ 0.25/0.21/0.49/0.13). Original deposited labels on the same subset are higher (concordance 61.3–84.0%, κ 0.24–0.60); the gap is consistent with PDF source (open-access PMC vs publisher PDFs) and parser differences; implementation differences were ruled out on identical text.
+* **Human-reference control:** on identical PMC text, the original code (2022 master snapshot) agrees with RCT-Reviewer on **100.0%** of domain judgements; cross-source agreement vs the original's deposited publisher-PDF labels is **78.7%**.
+* **SVM-only baseline detail (Tier A):** sensitivity 94.1, specificity 88.1, accuracy 91.5, PPV 91.1, NPV 92.1, F1 0.925, κ 0.826, ROC AUC 0.9658, out-of-fold Brier score 0.068.
 
 
 The complete methodology, reproducibility data, statistical results and validation outputs are available in the **[RCT-Reviewer Validation repository](https://github.com/RCT-Reviewer/Validation)**.
@@ -60,7 +60,8 @@ This project preserves the machine learning core of the original RobotReviewer w
 2.  **Feature Extraction**: Uses `HashingVectorizer` (scikit-learn) to convert text into high-dimensional sparse matrices.
 3.  **Classification**:
     * MiniClassifier: A lightweight Linear SVM wrapper that loads pre-trained `.npz` weights.
-    * **SVM-Only Pipeline**: CNN models have been removed due to dead TensorFlow 1.x dependencies. Their removal results in a measured 4.4% F1 drop (validated in Tier B) while preserving the core predictive signal.
+    * **CNN Ensemble**: All ten original CNN HDF5 models are executed through a NumPy forward pass (`rct_reviewer/ml/cnn_runner.py`), so no TensorFlow/Keras is required. The SVM+CNN ensemble is used by default; if CNN weights are unavailable the tool falls back to the SVM-only path.
+    * **SVM-Only Ablation**: Dropping the CNN lowers screening F1 from 0.972 to 0.925 (validated in Tier B).
 
 ### Model Redistribution Note
 This repository contains joblib-converted model artifacts originally developed in RobotReviewer. The old pickle model files were compressed and redistributed into `.joblib` format using the `convert_models.py` script and respective directories to ensure better compatibility and smaller file sizes for modern Python environments.
@@ -72,6 +73,14 @@ This repository contains joblib-converted model artifacts originally developed i
 
 The users can access the RCT-Reviewer Hugging Face Repository at:
 [huggingface.co/Aurumz/RCT-Reviewer](https://huggingface.co/Aurumz/RCT-Reviewer)
+
+The repository hosts the base `.joblib`/`.npz` models and the ten original CNN `.h5` weights (about 111 MB, under `rct/`). To re-upload the CNN weights after authenticating with `hf auth login`:
+
+```bash
+python miscellanous/upload_cnn_to_hf.py
+```
+
+`app2.py` downloads the complete full ensemble from Hugging Face; if any `.h5` file is not present there, it falls back to the GitHub media URLs.
 
 
 <details>
@@ -114,7 +123,9 @@ PROJECT ARCHITECTURE
 │   │   ├── 📄 P_idf.npz / P_model.npz
 │   ├── 📁 rct/
 │   │   ├── 📄 rct_svm_weights.npz
-│   │   └── ... (CNN artifacts retained but unused)
+│   │   ├── cnn0.h5 ... cnn9.h5 (executed via NumPy)
+│   │   ├── cnn_vocab_map.joblib
+│   │   └── ...
 │   └── 📁 vocab/
 │       └── 📄 embeddings.200d.trimmed.npz
 │
@@ -143,21 +154,21 @@ PROJECT ARCHITECTURE
 | **Task Queue** | Celery + RabbitMQ | **Synchronous** (Local execution) |
 | **Data Models** | MultiDict | **Pydantic** |
 | **Deployment** | Docker Compose | **Local Streamlit Run** |
-| **ML Core** | SVM / CNN | **Same Weights** (SVM prioritized) |
-| **Validated SVM-only vs Full Ensemble** | Full SVM+CNN+publication-type ensemble | 92.5% decision agreement |
+| **ML Core** | SVM + CNN + publication-type ensemble | **Same Weights**: SVM + CNN (NumPy forward pass) + ptyp |
+| **Validated Live vs Stored Ensemble** | Stored 2016 reference | 99.5% decision agreement (κ 0.989) |
 | **Core Purpose** | Automated Risk of Bias assessment for RCTs | Modernized standalone implementation for automated Risk of Bias assessment |
 | **Underlying ML Research** | Original ML models trained on 12,808 RCT PDFs | Preserves the same trained ML models and weights |
-| **Risk of Bias Accuracy** | ~71.0% agreement accuracy vs expert consensus | Identical SVM weights (verified Tier C); 60–76% human concordance (Tier E) |
+| **Risk of Bias Accuracy** | ~71.0% agreement accuracy vs expert consensus | Identical SVM weights (verified Tier C); 60.7–76.4% human concordance, κ 0.13–0.49 (Tier E, n=331) |
 | **Supporting Text Precision** | ~87% precision for rationale extraction | Same extraction models retained |
 | **Supporting Text Recall** | ~90% recall | Same extraction models retained |
 | **Model Storage** | Pickle / HDF5 / NPZ | Joblib / NPZ / legacy compatibility modes |
-| **Measured Accuracy Difference After CNN Removal** | Baseline reference (Full Ensemble) | F1 drops 0.969 → 0.925 (Tier B, p < 0.0001) |
+| **SVM-only ablation (vs full ensemble)** | Full ensemble F1 0.969 stored / 0.972 live | F1 drops to 0.925 (Tier B) |
 | **Compatibility** | Compatible with Python 3.6 | Modernized for Python 3.12 |
 
 
 ### Note on SVM vs CNN
 
-RCT-Reviewer uses a **Linear SVM-only pipeline** because the original CNN depends on obsolete TensorFlow/Keras infrastructure. Validation shows **92.5% agreement** with the original SVM+CNN+publication-type ensemble, with the majority of the difference attributable to the legacy publication-type features. The SVM-only pipeline preserves the original classifier's scores exactly while providing a modern, deterministic and reproducible implementation.
+RCT-Reviewer executes the original **SVM+CNN ensemble** by loading the ten original CNN HDF5 weight files and running their forward pass in NumPy (`rct_reviewer/ml/cnn_runner.py`); TensorFlow/Keras is not required. The SVM path is bit-identical to the original code, and the live CNN/full ensemble reproduces the stored 2016 outputs at 99.2% / 99.5% decision agreement. The earlier SVM-only fallback remains available if CNN weights are missing and is documented as the Tier B ablation (F1 0.972 → 0.925). `RCTRobot.predict(..., ptyp=...)` also supports the original **SVM+CNN+ptyp** ensemble when MEDLINE publication-type tags are available; the web app exposes this as an optional selector (PDF uploads default to SVM+CNN without ptyp, matching the original `pdf_annotate` behavior).
 
 
 ---
