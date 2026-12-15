@@ -22,7 +22,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import streamlit as st
-import streamlit.components.v1 as components
 import logging
 import base64
 import pandas as pd
@@ -101,6 +100,22 @@ st.markdown("""
 
 HF_REPO_ID = "Aurumz/RCT-Reviewer"
 MODELS_DIR = Path.home() / ".cache" / "rct_reviewer" / "models"
+GITHUB_DATA_BASE = "https://github.com/aurumz-rgb/RCT-Reviewer/raw/master/data/"
+CNN_FILES = [f"rct/cnn{i}.h5" for i in range(10)]
+FALLBACK_FILES = CNN_FILES + ["rct/cnn_vocab_map.joblib"]
+REQUIRED_BASE_FILES = [
+    "bias/bias_doc_level.npz",
+    "bias/bias_sent_level.npz",
+    "drugbank/drugbank.joblib",
+    "pico/I_idf.npz", "pico/I_model.npz",
+    "pico/O_idf.npz", "pico/O_model.npz",
+    "pico/P_idf.npz", "pico/P_model.npz",
+    "rct/rct_model_calibration.json",
+    "rct/rct_svm_weights.npz",
+    "rct/svm_cnn_calibration.joblib",
+    "rct/svm_cnn_ptyp_calibration.joblib",
+]
+HDF5_MAGIC = b"\x89HDF\r\n\x1a\n"
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 log = logging.getLogger(__name__)
@@ -121,10 +136,89 @@ def _format_eta(seconds):
     mins = int(minutes % 60)
     return f"~{hours}h {mins}m"
 
-def download_models(progress_bar=None, status_text=None):
-    check_file = MODELS_DIR / "pico" / "P_model.npz"
 
-    if check_file.exists():
+def _valid_model_file(path, relative_path):
+    if not path.exists():
+        return False
+    size = path.stat().st_size
+    if relative_path.endswith(".h5"):
+        if size <= 1_000_000:
+            return False
+        try:
+            with open(path, "rb") as f:
+                return f.read(8) == HDF5_MAGIC
+        except OSError:
+            return False
+    min_size = 100 if relative_path.endswith((".joblib", ".json")) else 1000
+    return size > min_size
+
+
+def _file_ok(relative_path):
+    return _valid_model_file(MODELS_DIR / relative_path, relative_path)
+
+
+def _download_github_file(relative_path):
+    import requests
+    dest = MODELS_DIR / relative_path
+    if _file_ok(relative_path):
+        return True
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    url = GITHUB_DATA_BASE + relative_path
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    try:
+        with requests.get(url, stream=True, timeout=(30, 120)) as r:
+            r.raise_for_status()
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(chunk_size=1 << 20):
+                    if chunk:
+                        f.write(chunk)
+        if not _valid_model_file(tmp, relative_path):
+            raise ValueError(f"invalid or truncated file: {relative_path}")
+        tmp.replace(dest)
+        return True
+    except Exception as e:
+        if tmp.exists():
+            tmp.unlink()
+        log.warning(f"GitHub fallback download failed for {relative_path}: {e}")
+        return False
+
+
+def _download_missing_fallbacks(status_text=None):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    missing = [f for f in FALLBACK_FILES if not _file_ok(f)]
+    if not missing:
+        return []
+    if status_text is not None:
+        status_text.info(
+            f"Downloading {len(missing)} CNN fallback file(s) from GitHub in parallel..."
+        )
+    completed = 0
+    failed = []
+    with ThreadPoolExecutor(max_workers=min(5, len(missing))) as pool:
+        futures = {pool.submit(_download_github_file, rel): rel for rel in missing}
+        for future in as_completed(futures):
+            rel = futures[future]
+            completed += 1
+            try:
+                ok = future.result()
+            except Exception as e:
+                log.warning(f"GitHub fallback download failed for {rel}: {e}")
+                ok = False
+            if ok:
+                if status_text is not None:
+                    status_text.info(f"Downloaded `{rel}` ({completed}/{len(missing)})")
+            else:
+                failed.append(rel)
+                if status_text is not None:
+                    status_text.warning(f"Could not download `{rel}` from GitHub.")
+    return failed
+
+
+def download_models(progress_bar=None, status_text=None):
+    missing_base = [f for f in REQUIRED_BASE_FILES if not _file_ok(f)]
+    missing_fallback = [f for f in FALLBACK_FILES if not _file_ok(f)]
+
+    if not missing_base and not missing_fallback:
         log.info("Models already exist in cache.")
         if progress_bar is not None:
             progress_bar.progress(1.0, text="Models already cached locally - ready!")
@@ -132,96 +226,113 @@ def download_models(progress_bar=None, status_text=None):
             status_text.success("Models already downloaded and cached.")
         return True
 
-    try:
-        from huggingface_hub import HfApi, hf_hub_download
-    except ImportError:
-        if status_text is not None:
-            status_text.error(" `huggingface_hub` library not found. Please add it to requirements.txt.")
-        return False
-
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-
     if status_text is not None:
         status_text.info("Models not found locally. Downloading from Hugging Face Hub (One-time setup)...")
 
-    api = HfApi(token=os.getenv("HF_TOKEN"))
+    hf_error = None
+    files = []
     try:
-        files = api.list_repo_files(HF_REPO_ID, repo_type="model")
-    except Exception as e:
+        from huggingface_hub import HfApi, hf_hub_download
+    except ImportError as e:
+        hf_error = e
+        hf_hub_download = None
         if status_text is not None:
-            status_text.error(f" Failed to list repository files: {e}")
-        return False
+            status_text.warning("huggingface_hub library not found; trying cached/GitHub fallback.")
+    else:
+        try:
+            api = HfApi(token=os.getenv("HF_TOKEN"))
+            files = api.list_repo_files(HF_REPO_ID, repo_type="model")
+            if not files:
+                hf_error = RuntimeError("No files found in the repository.")
+                if status_text is not None:
+                    status_text.error(" No files found in the repository.")
+        except Exception as e:
+            hf_error = e
+            if status_text is not None:
+                status_text.warning(f"Hugging Face listing failed: {str(e)[:120]}; trying cached/GitHub fallback.")
 
-    total_files = len(files)
-    if total_files == 0:
-        if status_text is not None:
-            status_text.error(" No files found in the repository.")
-        return False
+    if hf_error is None and files:
+        total_files = len(files)
+        max_retries = 3
+        start_time = time.time()
+        files_completed = 0
 
-    max_retries = 3
-    start_time = time.time()
-    files_completed = 0
+        for idx, fname in enumerate(files):
+            retry_count = 0
+            file_success = False
+            while retry_count < max_retries:
+                try:
+                    hf_hub_download(
+                        repo_id=HF_REPO_ID,
+                        filename=fname,
+                        repo_type="model",
+                        local_dir=MODELS_DIR,
+                        token=os.getenv("HF_TOKEN")
+                    )
+                    if fname.endswith((".npz", ".joblib", ".json", ".h5")) and not _file_ok(fname):
+                        raise ValueError(f"downloaded file failed validation: {fname}")
+                    file_success = True
+                    break
+                except Exception as e:
+                    retry_count += 1
+                    if retry_count < max_retries:
+                        if status_text is not None:
+                            status_text.warning(f"⚠️ Download attempt {retry_count} for `{fname}` failed: {str(e)[:80]}... Retrying in 3s...")
+                        time.sleep(3)
+                    else:
+                        log.warning("Failed to download HF file %s: %s", fname, e)
+                        if status_text is not None:
+                            status_text.warning(f"Could not download `{fname}` from Hugging Face.")
 
-    for idx, fname in enumerate(files):
-        retry_count = 0
-        file_success = False
+            if file_success:
+                files_completed += 1
 
-        while retry_count < max_retries:
-            try:
-                hf_hub_download(
-                    repo_id=HF_REPO_ID,
-                    filename=fname,
-                    repo_type="model",
-                    local_dir=MODELS_DIR,
-                    token=os.getenv("HF_TOKEN")
+            elapsed = time.time() - start_time
+            files_remaining = total_files - (idx + 1)
+            if files_remaining == 0:
+                eta_str = "0s"
+            elif idx + 1 > 0:
+                eta_str = _format_eta((elapsed / (idx + 1)) * files_remaining)
+            else:
+                eta_str = "calculating..."
+            progress_pct = (idx + 1) / total_files
+            if progress_bar is not None:
+                progress_bar.progress(
+                    progress_pct,
+                    text=f"Downloading models: {idx + 1}/{total_files} files ({progress_pct*100:.1f}%) - Time remaining: {eta_str}"
                 )
-                file_success = True
-                break
-            except Exception as e:
-                retry_count += 1
-                if retry_count < max_retries:
-                    if status_text is not None:
-                        status_text.warning(f"⚠️ Download attempt {retry_count} for `{fname}` failed: {str(e)[:80]}... Retrying in 3s...")
-                    time.sleep(3)
-                else:
-                    if status_text is not None:
-                        status_text.error(f" Failed to download `{fname}` after {max_retries} attempts: {e}")
-                    return False
+            if status_text is not None and file_success:
+                status_text.info(f"Downloaded `{fname}` ({idx + 1}/{total_files}) - ETA: {eta_str}")
 
-        if not file_success:
-            return False
-
-        files_completed = idx + 1
-        elapsed = time.time() - start_time
-        files_remaining = total_files - files_completed
-
-        if files_completed > 0 and files_remaining > 0:
-            avg_time_per_file = elapsed / files_completed
-            eta_seconds = avg_time_per_file * files_remaining
-            eta_str = _format_eta(eta_seconds)
-        elif files_remaining == 0:
-            eta_str = "0s"
-        else:
-            eta_str = "calculating..."
-
-        progress_pct = files_completed / total_files
-
-        if progress_bar is not None:
-            progress_bar.progress(
-                progress_pct,
-                text=f"Downloading models: {files_completed}/{total_files} files ({progress_pct*100:.1f}%) - Time remaining: {eta_str}"
-            )
-
+    missing_base = [f for f in REQUIRED_BASE_FILES if not _file_ok(f)]
+    if missing_base:
+        msg = "Missing required base model files after download attempt: " + ", ".join(missing_base[:5])
+        log.error(msg)
         if status_text is not None:
-            status_text.info(f"Downloaded `{fname}` ({files_completed}/{total_files}) - ETA: {eta_str}")
+            status_text.error(msg)
+        return False
+
+    failed_fb = _download_missing_fallbacks(status_text=status_text)
+    if failed_fb:
+        if status_text is not None:
+            status_text.warning(
+                f"CNN weights unavailable for {len(failed_fb)} file(s); "
+                "RCT-Reviewer will continue in SVM-only fallback mode. "
+                "Reload later to retry the full SVM+CNN ensemble."
+            )
+        log.warning("CNN fallback incomplete (%d files); continuing with SVM-only mode.", len(failed_fb))
 
     if progress_bar is not None:
-        progress_bar.progress(1.0, text="All model files downloaded successfully! (100%)")
+        progress_bar.progress(1.0, text="Model setup complete (100%)")
     if status_text is not None:
-        status_text.success(f"Models downloaded successfully to: {MODELS_DIR}! Please do not clear this Streamlit's cache.")
-
-    log.info("All model files downloaded successfully.")
+        if failed_fb:
+            status_text.warning(f"Base models ready in {MODELS_DIR}; CNN fallback incomplete (SVM-only mode).")
+        else:
+            status_text.success(f"Models downloaded successfully to: {MODELS_DIR}! Please do not clear this Streamlit's cache.")
+    log.info("Model setup completed.")
     return True
+
 
 
 import rct_reviewer
@@ -1115,17 +1226,17 @@ def main():
 
     with st.expander("Validation"):
         st.markdown("""
-        RCT-Reviewer has been independently validated against the original 2017 RobotReviewer implementation using a dedicated **five-tier validation harness**. 
+        RCT-Reviewer has been independently validated against the original RobotReviewer reference code (2022 master snapshot; 2016–17 models) using a dedicated **five-tier validation harness**. 
 
-        * **Predictive validity:** On 751 human-labelled Clinical Hedges records, RCT-Reviewer achieved **91.5% accuracy, 94.1% sensitivity, 88.1% specificity, 0.925 F1 and 0.966 ROC AUC**.
-        * **RobotReviewer fidelity:** The refactored RCT classification pipeline reproduces the executed original **bit-identically** - **751/751 records**, with max |Δ| = 0.0.
-        * **Risk-of-Bias fidelity:** **100% agreement** with the original across **6,018 document × domain comparisons (κ = 1.0)**, including identical sentence scores and vectorizer outputs.
-        * **SVM/CNN ablation:** The SVM-only pipeline achieves **92.5% decision agreement** with the original full SVM+CNN+publication-type ensemble; most of the difference is attributable to the legacy publication-type features.
-        * **PDF robustness:** **1,000/1,000 PDFs** parsed successfully, with a median processing time of 1.57 seconds per PDF.
-        * **External human validation (Tier E, Tian 2024, n=313 open-access trials):** concordance **60–76%** across the four RoB domains (κ 0.26/0.20/0.48/0.12) — within the range published for the original tool (κ 0.25–0.59, concordance 63–83%).
-        * **Human-reference control:** on identical PMC text, the original 2017 code agrees with RCT-Reviewer on **100.0%** of domain judgements; external fidelity vs the original's deposited publisher-PDF labels: **78.9%**.
-        * **Predictive validity detail:** PPV **91.1**, NPV **92.1**, Cohen's κ **0.826**, Brier score 0.067.
-        * **Parser robustness detail:** **12,060 pages** parsed, success 95% CI 99.6–100.0, max 7.0 s per PDF, parse time scales linearly (Pearson r = 0.93).
+        * **Benchmark scope caveat:** Clinical Hedges ground truth requires a rigorous treatment RCT assessed from full text (not merely any report of a randomised trial); RCT-Reviewer's production target is broader RCT-report screening.
+        * **Predictive validity (full SVM+CNN ensemble):** On 751 human-labelled Clinical Hedges records, the restored full SVM+CNN+ptyp ensemble achieved **96.8% accuracy**, 98.1% sensitivity, 95.1% specificity, **0.972 F1**, **0.935 Cohen's κ** and ROC AUC 0.987 (stored 2016 full ensemble 0.986). The PDF mode used in this app (SVM+CNN without publication-type features) achieves **95.2% accuracy, 0.957 F1, κ 0.903**; the SVM-only fallback gets 91.5% accuracy, 0.925 F1, κ 0.826.
+        * **RobotReviewer fidelity:** The refactored SVM path reproduces the executed original **bit-identically** — **751/751 records**, max |Δ| = 0.0. The original CNN ensemble runs live via a NumPy forward pass and reproduces stored 2016 CNN/full-ensemble decisions at **99.2% / 99.5%** agreement (κ 0.984 / 0.989). The live full ensemble vs stored 2016 full ensemble difference is not statistically significant (McNemar p = 0.625).
+        * **Risk-of-Bias fidelity:** **100% agreement** with the original across **6,018 document × domain comparisons (κ = 1.0)**, including identical sentence scores and identical vectorizer matrices on 14/14 probes.
+        * **Ablation:** Restoring the full ensemble recovers the screening gap: full ensemble F1 **0.972** vs SVM-only **0.925** (ΔF1 −0.046, 95% CI −0.064 to −0.030); SVM-only agrees 92.5% with stored full ensemble. In stored transitions, adding the CNN contributes more of the net gain than adding ptyp (net +28 vs +11 correct decisions).
+        * **PDF robustness:** **1,000/1,000 PDFs** parsed successfully, with median processing time 1.57 seconds per PDF; parse time scales linearly with length (Pearson r = 0.97, max 4.05 s).
+        * **External human validation (Tier E, Tian 2024, n=331 open-access trials):** concordance **60.7–76.4%** across four RoB domains (κ 0.25/0.21/0.49/0.13). Original deposited labels on the same subset are higher (concordance 61.3–84.0%, κ 0.24–0.60); the gap is consistent with PDF source (open-access PMC vs publisher PDFs) and parser differences; implementation differences were ruled out on identical text.
+        * **Human-reference control:** on identical PMC text, the original code agrees with RCT-Reviewer on **100.0%** of domain judgements; cross-source agreement vs the original's deposited publisher-PDF labels is **78.7%**.
+        * **SVM-only baseline detail (Tier A):** sensitivity 94.1, specificity 88.1, accuracy 91.5, PPV 91.1, NPV 92.1, F1 0.925, κ 0.826, ROC AUC 0.9658, out-of-fold Brier score 0.068.
 
         The complete methodology, reproducibility data, statistical results and validation outputs are available in the **[RCT-Reviewer Validation repository](https://github.com/RCT-Reviewer/Validation)**. See the **[README](https://github.com/aurumz-rgb/RCT-Reviewer#readme)** for more information.
         """)
@@ -1133,20 +1244,20 @@ def main():
 
     with st.expander("🔄 Differences from Original RobotReviewer"):
         st.markdown("""
-        | Feature | Original RobotReviewer (2017) | RCT-Reviewer (2026) |
+        | Feature | Original RobotReviewer (2022 snapshot; 2016–17 models) | RCT-Reviewer (2026) |
         | :--- | :--- | :--- |
         | **Compatibility** | Compatible with Python 3.6 (Not Compatible for 3.9+) | Modernized for Python 3.12 |
         | **PDF Parsing** | GROBID (Requires Java/Docker) | PyMuPDF (Native Python / Modern) |
         | **Task Queue** | Celery + RabbitMQ | Synchronous (Local execution) |
         | **Data Models** | MultiDict | Pydantic |
-        | **ML Core** | SVM / CNN | Same Weights (SVM prioritized) |
-        | **Validated SVM-only vs Full Ensemble** | Full SVM+CNN+publication-type ensemble | 92.5% decision agreement |
+        | **ML Core** | SVM + CNN + publication-type ensemble | Same weights: SVM + CNN (NumPy forward pass) + publication-type |
+        | **Live Full Ensemble vs Stored 2016 Outputs** | Stored reference | 99.5% decision agreement (κ 0.989) |
         | **Underlying ML Research** | Original ML models trained on 12,808 RCT PDFs | Preserves the same trained ML models and weights |
         | **Risk of Bias Accuracy** | ~71.0% agreement accuracy vs expert consensus | Identical SVM weights (verified Tier C); 60–76% human concordance (Tier E) |
         | **Supporting Text Precision** | ~87% precision for rationale extraction | ~87% precision for rationale extraction (Same extraction models) |
         | **Supporting Text Recall** | ~90% recall | ~90% recall (Same extraction models) |
         | **Model Storage** | Pickle / HDF5 / NPZ | Joblib / NPZ / legacy compatibility modes |
-        | **Measured Accuracy Difference After CNN Removal** | Baseline reference | F1 drops 0.969 → 0.925 (Tier B) |
+        | **SVM-only ablation (vs full ensemble)** | Full ensemble F1 0.969 stored / 0.972 live | F1 drops to 0.925 (Tier B) |
         | **Interface** | Flask + React | Streamlit (Pure Python) |
         | **Deployment** | Docker Compose | Local Streamlit Run |
         | **Core Purpose** | Automated Risk of Bias assessment for RCTs | Modernized standalone implementation for automated Risk of Bias assessment |
@@ -1231,6 +1342,22 @@ def main():
 
     uploaded_files = st.file_uploader("Upload Clinical Trial PDF", type="pdf", accept_multiple_files=True)
 
+    ptyp_mode = st.selectbox(
+        "Optional MEDLINE publication-type feature (ptyp)",
+        [
+            "Not provided (PDF mode: SVM+CNN)",
+            "Randomized Controlled Trial (full SVM+CNN+ptyp)",
+            "Other publication type (ptyp = 0)",
+        ],
+        help="The ptyp feature comes from MEDLINE publication-type tags, which are not embedded in PDF files. Select a value only if you know the trial's MEDLINE publication type.",
+    )
+    if ptyp_mode.startswith("Randomized Controlled Trial"):
+        ptyp_value = ["Randomized Controlled Trial"]
+    elif ptyp_mode.startswith("Other publication type"):
+        ptyp_value = False
+    else:
+        ptyp_value = None
+
     if uploaded_files:
         if len(uploaded_files) > 1:
             st.markdown('<div style="color: #e67e22; font-size: 0.85rem; margin-bottom: 10px;">⚠️ You can process only 1 RCT pdf at a single time. Please upload a single file.</div>', unsafe_allow_html=True)
@@ -1277,7 +1404,7 @@ def main():
                     progress.progress(0.4, text="Running RCT classification...")
                     status.markdown(f"**Running ML analysis on {fname}...**")
 
-                    rct_res = models['rct'].predict(parsed_data['title'], parsed_data['abstract'])
+                    rct_res = models['rct'].predict(parsed_data['title'], parsed_data['abstract'], ptyp=ptyp_value)
 
                     rct_label = "Yes" if rct_res['is_rct'] else "No"
                     print(f"[RCT-Reviewer] RCT classification complete for: {fname} - Is RCT: {rct_label} (Score: {rct_res['score']:.3f})")
@@ -1343,7 +1470,8 @@ def main():
             with rct_col1:
                 st.metric("Is uploaded file an RCT?", "Yes" if rct['is_rct'] else "No", delta=f"Score: {rct['score']:.3f}")
             with rct_col2:
-                st.metric("Probability", f"{rct['probability']:.1%}")
+                prob_label = "Probability" if rct.get("probability_calibrated", True) else "Score-derived value (uncalibrated)"
+                st.metric(prob_label, f"{rct['probability']:.1%}")
             with rct_col3:
                 st.metric("Model", rct.get('model', 'SVM'))
 
@@ -1565,7 +1693,7 @@ ER  -"""
     rct_bib_encoded = base64.b64encode(rct_bib.encode()).decode()
 
     escaped_rct_citation = rct_cite_text.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
-    components.html(f"""
+    st.iframe(f"""
     <style>
         .cit-btn {{
             background-color: #5370d6;
@@ -1641,7 +1769,7 @@ ER  -"""
     robot_bib_encoded = base64.b64encode(robot_bib.encode()).decode()
 
     escaped_robot_citation = robot_cite_text.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
-    components.html(f"""
+    st.iframe(f"""
     <style>
         .cit-btn {{
             background-color: #5370d6;
