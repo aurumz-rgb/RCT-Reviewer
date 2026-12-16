@@ -1216,11 +1216,13 @@ def main():
         st.markdown("""
         RCT-Reviewer is designed as a Third-Party Tiebreaker Reference for systematic reviews. Standard guidelines require two independent human reviewers; when they disagree, this tool provides an instant, objective, and data-driven third opinion to resolve ties.
 
+        **Same models, same inherited accuracy:** The metrics below come from the original RobotReviewer studies and are the same for RCT-Reviewer **(same)**, because the underlying trained models are the same. They are inherited results, not new measurements from the validation harness.
+
         <ul>
-            <li><strong>Near-Human Accuracy</strong>: The system achieves <strong>71.0% accuracy</strong> for Risk of Bias judgments, performing within <strong>&lt;8% of human expert consensus</strong> (which stands at 78.3%) <a href="#ref-1">[1]</a>.</li>
-            <li><strong>Highly Precise Extraction</strong>: In a randomized Cochrane user trial, the models demonstrated <strong>87% Precision</strong> and <strong>90% Recall</strong> for identifying the exact text snippets supporting the bias judgment <a href="#ref-2">[2]</a>.</li>
-            <li><strong>Validated Acceptance</strong>: Real-world feasibility studies show that human reviewers accept the tool's judgments at a rate equal to that of their human peers (Risk Ratio 1.02) <a href="#ref-3">[3]</a>.</li>
-            <li><strong>Rigorous Methodology</strong>: Developed by Marshall, Kuiper, and Wallace, the models were trained on <strong>12,808 clinical trial PDFs</strong> using "distant supervision" to ensure high-quality classification without prohibitive manual labeling costs <a href="#ref-1">[1]</a>,<a href="#ref-4">[4]</a>.</li>
+            <li><strong>Near-Human Accuracy</strong>: The models achieve <strong>71.0% accuracy (same)</strong> for Risk of Bias judgments, performing within <strong>&lt;8% of human expert consensus</strong> (which stands at 78.3%) <a href="#ref-1">[1]</a> <strong>(same as original RobotReviewer)</strong>.</li>
+            <li><strong>Highly Precise Extraction</strong>: In a randomized Cochrane user trial, the models demonstrated <strong>87% Precision</strong> and <strong>90% Recall (same)</strong> for identifying the exact text snippets supporting the bias judgment <a href="#ref-2">[2]</a> <strong>(same extraction models)</strong>.</li>
+            <li><strong>Validated Acceptance</strong>: Real-world feasibility studies of the same RobotReviewer model show that human reviewers accept its judgments at a rate equal to that of their human peers (Risk Ratio 1.02) <a href="#ref-3">[3]</a> <strong>(same model)</strong>.</li>
+            <li><strong>Rigorous Methodology</strong>: Developed by Marshall, Kuiper, and Wallace, the models were trained on <strong>12,808 clinical trial PDFs</strong> using "distant supervision" to ensure high-quality classification without prohibitive manual labeling costs <a href="#ref-1">[1]</a>,<a href="#ref-4">[4]</a> <strong>(same original models)</strong>.</li>
         </ul>
         """, unsafe_allow_html=True)
 
@@ -1228,7 +1230,8 @@ def main():
         st.markdown("""
         RCT-Reviewer has been independently validated against the original RobotReviewer reference code (2022 master snapshot; 2016–17 models) using a dedicated **five-tier validation harness**. 
 
-        * **Benchmark scope caveat:** Clinical Hedges ground truth requires a rigorous treatment RCT assessed from full text (not merely any report of a randomised trial); RCT-Reviewer's production target is broader RCT-report screening.
+        * **Inherited metrics (same):** Published Risk-of-Bias accuracy (~71.0%) and supporting-text precision/recall (~87%/~90%) are inherited unchanged from the original RobotReviewer studies because the models are identical **(same)**.
+        * **Benchmark scope caveat (RCT screening):** Clinical Hedges ground truth requires a rigorous treatment RCT assessed from full text (not merely any report of a randomised trial); RCT-Reviewer's production target is broader RCT-report screening. This does not change the inherited RoB and extraction metrics above **(same)**, which come from the identical original models.
         * **Predictive validity (full SVM+CNN ensemble):** On 751 human-labelled Clinical Hedges records, the restored full SVM+CNN+ptyp ensemble achieved **96.8% accuracy**, 98.1% sensitivity, 95.1% specificity, **0.972 F1**, **0.935 Cohen's κ** and ROC AUC 0.987 (stored 2016 full ensemble 0.986). The PDF mode used in this app (SVM+CNN without publication-type features) achieves **95.2% accuracy, 0.957 F1, κ 0.903**. RCT-Reviewer runs the full SVM+CNN ensemble by default.
         * **RobotReviewer fidelity:** The refactored SVM component reproduces the executed original **bit-identically** — **751/751 records**, max |Δ| = 0.0. The original CNN ensemble runs live via a NumPy forward pass and reproduces stored 2016 CNN/full-ensemble decisions at **99.2% / 99.5%** agreement (κ 0.984 / 0.989). The live full ensemble vs stored 2016 full ensemble difference is not statistically significant (McNemar p = 0.625).
         * **Risk-of-Bias fidelity:** **100% agreement** with the original across **6,018 document × domain comparisons (κ = 1.0)**, including identical sentence scores and identical vectorizer matrices on 14/14 probes.
@@ -1250,17 +1253,17 @@ def main():
         | **PDF Parsing** | GROBID (Requires Java/Docker) | PyMuPDF (Native Python / Modern) |
         | **Task Queue** | Celery + RabbitMQ | Synchronous (Local execution) |
         | **Data Models** | MultiDict | Pydantic |
-        | **ML Core** | SVM + CNN + publication-type ensemble | Same weights: SVM + CNN (NumPy forward pass) + publication-type |
-        | **Live Full Ensemble vs Stored 2016 Outputs** | Stored reference | 99.5% decision agreement (κ 0.989) |
-        | **Underlying ML Research** | Original ML models trained on 12,808 RCT PDFs | Preserves the same trained ML models and weights |
-        | **Risk of Bias Accuracy** | ~71.0% agreement accuracy vs expert consensus | Identical RoB model weights (verified Tier C); 60–76% human concordance (Tier E) |
-        | **Supporting Text Precision** | ~87% precision for rationale extraction | ~87% precision for rationale extraction (Same extraction models) |
-        | **Supporting Text Recall** | ~90% recall | ~90% recall (Same extraction models) |
+        | **ML Core** | SVM + CNN + publication-type ensemble | **Same weights (same):** SVM + CNN (NumPy forward pass) + publication-type |
+        | **Live Full Ensemble vs Stored 2016 Outputs** | Stored reference | 99.5% decision agreement (κ 0.989) — reproduction check, not a superiority claim |
+        | **Underlying ML Research** | Original ML models trained on 12,808 RCT PDFs | Preserves the same trained ML models and weights **(same)** |
+        | **Risk of Bias Accuracy** | ~71.0% agreement accuracy vs expert consensus | **~71.0% (same)**; identical RoB model weights (verified Tier C); 60–76% human concordance (Tier E) |
+        | **Supporting Text Precision** | ~87% precision for rationale extraction | **~87% (same)**; same extraction models retained |
+        | **Supporting Text Recall** | ~90% recall | **~90% (same)**; same extraction models retained |
         | **Model Storage** | Pickle / HDF5 / NPZ | Joblib / NPZ / legacy compatibility modes |
         | **Ablation experiment (comparison only; not the tool pipeline)** | Full ensemble F1 0.969 stored / 0.972 live | We also tested the original SVM classifier alone: F1 0.925 (Tier B); RCT-Reviewer runs the full SVM+CNN(+ptyp) ensemble |
         | **Interface** | Flask + React | Streamlit (Pure Python) |
         | **Deployment** | Docker Compose | Local Streamlit Run |
-        | **Core Purpose** | Automated Risk of Bias assessment for RCTs | Modernized standalone implementation for automated Risk of Bias assessment |
+        | **Core Purpose** | Automated Risk of Bias assessment for RCTs | Modernized standalone implementation for automated Risk of Bias assessment **(same purpose)** |
 
         *For more information on Architecture, please visit the <a href="https://github.com/aurumz-rgb/RCT-Reviewer" target="_blank">GitHub Repository</a>.*
         """, unsafe_allow_html=True)
